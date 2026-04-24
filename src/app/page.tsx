@@ -1,65 +1,81 @@
-import Image from "next/image";
+import Link from "next/link";
+import { Inter } from "next/font/google";
+import { ArrowRight, CheckCircle2, FileBadge2, PlayCircle } from "lucide-react";
+import Navbar from "@/components/Navbar";
+
+const inter = Inter({ subsets: ["latin"] });
 
 export default function Home() {
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the page.tsx file.
+    <main className={`${inter.className} relative min-h-screen overflow-hidden bg-white text-zinc-900`}>
+      <div className="pointer-events-none absolute inset-0">
+        <div className="absolute -left-28 top-0 h-96 w-96 rounded-full bg-fuchsia-500/15 blur-3xl" />
+        <div className="absolute right-0 top-24 h-[28rem] w-[28rem] rounded-full bg-cyan-500/15 blur-3xl" />
+        <div className="absolute bottom-0 left-1/3 h-72 w-72 rounded-full bg-emerald-500/10 blur-3xl" />
+      </div>
+
+      <Navbar className="relative z-10" />
+
+      <section className="relative mx-auto flex w-full max-w-6xl flex-col px-4 py-12 sm:px-6 lg:px-8">
+        <div className="rounded-3xl border border-zinc-200 bg-white p-8 shadow-playful">
+          <p className="text-sm uppercase tracking-[0.2em] text-zinc-500">Venture Discovery</p>
+          <h1 className="mt-4 text-4xl font-semibold leading-tight sm:text-5xl lg:text-6xl">
+            The 90-Second Deal Flow Engine
           </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
+          <p className="mt-4 max-w-2xl text-lg text-zinc-500">
+            High-signal video pitches for VCs. Zero-friction exposure for Founders.
           </p>
+
+          <div className="mt-8 flex flex-col gap-3 sm:flex-row">
+            <Link
+              href="/onboarding"
+              className="inline-flex items-center justify-center gap-2 rounded-2xl bg-pitch-green px-5 py-3 text-sm font-semibold text-zinc-900 transition hover:opacity-90"
+            >
+              Submit Your Pitch
+              <ArrowRight className="h-4 w-4" />
+            </Link>
+            <Link
+              href="/investor/signup"
+              className="inline-flex items-center justify-center gap-2 rounded-2xl bg-pitch-blue px-5 py-3 text-sm font-semibold text-white transition hover:opacity-90"
+            >
+              Access Deal Flow
+              <ArrowRight className="h-4 w-4" />
+            </Link>
+          </div>
         </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
+
+        <div className="mt-8 grid gap-4 md:grid-cols-3">
+          <Link
+            href="/investor/signup"
+            className="group rounded-3xl border border-zinc-200 bg-white p-5 shadow-playful transition hover:border-zinc-300"
           >
-            <Image
-              className="dark:invert"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={16}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
+            <div className="mb-3 inline-flex rounded-lg bg-cyan-500/20 p-2 text-cyan-300">
+              <PlayCircle className="h-5 w-5" />
+            </div>
+            <h2 className="text-xl font-semibold">Video First</h2>
+            <p className="mt-2 text-sm text-zinc-500">Async screening in under 90 seconds per startup.</p>
+            <div className="mt-4 inline-flex items-center gap-2 text-sm font-medium text-cyan-300">
+              Apply for access <ArrowRight className="h-4 w-4 transition group-hover:translate-x-0.5" />
+            </div>
+          </Link>
+
+          <div className="rounded-3xl border border-zinc-200 bg-white p-5 shadow-playful">
+            <div className="mb-3 inline-flex rounded-lg bg-violet-500/20 p-2 text-violet-300">
+              <FileBadge2 className="h-5 w-5" />
+            </div>
+            <h2 className="text-xl font-semibold">Verified Data</h2>
+            <p className="mt-2 text-sm text-zinc-500">LinkedIn profiles and pitch decks attached to every submission.</p>
+          </div>
+
+          <div className="rounded-3xl border border-zinc-200 bg-white p-5 shadow-playful">
+            <div className="mb-3 inline-flex rounded-lg bg-emerald-500/20 p-2 text-emerald-300">
+              <CheckCircle2 className="h-5 w-5" />
+            </div>
+            <h2 className="text-xl font-semibold">Rapid Matching</h2>
+            <p className="mt-2 text-sm text-zinc-500">Swipe to connect and trigger warm intros in real time.</p>
+          </div>
         </div>
-      </main>
-    </div>
+      </section>
+    </main>
   );
 }
