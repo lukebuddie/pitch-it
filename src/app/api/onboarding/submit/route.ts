@@ -24,6 +24,7 @@ const isValidLinkedInUrl = (value: string) => {
 
 const MISSING_COLUMN_REGEX = /Could not find the '([^']+)' column of 'pitches'/i;
 const NULL_CONSTRAINT_REGEX = /null value in column "([^"]+)"/i;
+const VALID_STARTUP_STAGES = new Set(["idea", "pre-seed", "seed", "series-a", "series-b"]);
 const NOT_NULL_DEFAULTS: Record<string, unknown> = {
   industry: "Unspecified",
   mrr: 0,
@@ -136,6 +137,7 @@ export async function POST(request: Request) {
     const pitchIdRaw = formData.get("pitchId");
     const startupNameRaw = formData.get("startupName");
     const industryRaw = formData.get("industry");
+    const startupStageRaw = formData.get("startupStage");
     const fundingGoalRaw = formData.get("fundingGoal");
     const linkedinUrlRaw = formData.get("linkedinUrl");
     const tractionMetricRaw = formData.get("tractionMetric");
@@ -155,6 +157,7 @@ export async function POST(request: Request) {
       typeof pitchIdRaw !== "string" ||
       typeof startupNameRaw !== "string" ||
       typeof industryRaw !== "string" ||
+      typeof startupStageRaw !== "string" ||
       typeof fundingGoalRaw !== "string" ||
       typeof linkedinUrlRaw !== "string" ||
       typeof tractionMetricRaw !== "string" ||
@@ -172,6 +175,7 @@ export async function POST(request: Request) {
     const pitchId = pitchIdRaw.trim();
     const startupName = startupNameRaw.trim();
     const industry = industryRaw.trim();
+    const startupStage = startupStageRaw.trim();
     const fundingGoal = fundingGoalRaw.trim();
     const linkedinUrl = linkedinUrlRaw.trim();
     const tractionMetric = tractionMetricRaw.trim();
@@ -188,6 +192,7 @@ export async function POST(request: Request) {
       !pitchId ||
       !startupName ||
       !industry ||
+      !startupStage ||
       !fundingGoal ||
       !linkedinUrl ||
       !tractionMetric ||
@@ -201,6 +206,9 @@ export async function POST(request: Request) {
 
     if (!isValidLinkedInUrl(linkedinUrl)) {
       return NextResponse.json({ error: "Please provide a valid LinkedIn URL." }, { status: 400 });
+    }
+    if (!VALID_STARTUP_STAGES.has(startupStage)) {
+      return NextResponse.json({ error: "Please select a valid startup stage." }, { status: 400 });
     }
 
     const calendlyStr = typeof calendlyUrlRaw === "string" ? calendlyUrlRaw.trim() : "";
@@ -267,6 +275,7 @@ export async function POST(request: Request) {
       id: pitchId,
       startup_name: startupName,
       industry,
+      startup_stage: startupStage,
       funding_goal: fundingGoal,
       linkedin_url: linkedinUrl,
       traction_notes: tractionMetric,

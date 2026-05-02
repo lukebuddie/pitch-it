@@ -9,6 +9,12 @@ import InvestorNav from "@/components/InvestorNav";
 import PitchDossier from "@/components/PitchDossier";
 import { supabase } from "@/lib/supabase";
 import { industryToTags, mergeUniqueTags, parseUnknownTagArray } from "@/lib/tagging";
+import {
+  parseStartupStage,
+  STARTUP_STAGE_SLUGS,
+  STAGE_SHORT_LABEL,
+  type StartupStageSlug,
+} from "@/lib/startupStageUi";
 
 type Pitch = {
   id: string;
@@ -31,6 +37,7 @@ type Pitch = {
   education?: string | null;
   calendly_url?: string | null;
   founder_email?: string | null;
+  startup_stage?: string | null;
   is_active: boolean;
   video_tags?: unknown;
   pitch_deck_tags?: unknown;
@@ -38,6 +45,8 @@ type Pitch = {
 
 const DEMO_VC_ID = process.env.NEXT_PUBLIC_DEMO_VC_ID;
 const INDUSTRY_PILLS = ["all", "SaaS", "FinTech", "AI", "Consumer", "HealthTech", "Hardware"] as const;
+const STAGE_PILLS = ["all", ...STARTUP_STAGE_SLUGS] as const;
+type StagePill = (typeof STAGE_PILLS)[number];
 const FILTER_TAGS: Record<(typeof INDUSTRY_PILLS)[number], string[]> = {
   all: [],
   SaaS: industryToTags("saas"),
@@ -64,6 +73,7 @@ export function VCFeed() {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [industryFilter, setIndustryFilter] = useState<(typeof INDUSTRY_PILLS)[number]>("all");
+  const [stageFilter, setStageFilter] = useState<StagePill>("all");
   const [dossierPitch, setDossierPitch] = useState<Pitch | null>(null);
   const [dossierOpenMode, setDossierOpenMode] = useState<"approve" | "preview" | null>(null);
   const [isBookingIntro, setIsBookingIntro] = useState(false);
@@ -87,9 +97,11 @@ export function VCFeed() {
           const tags = pitchTagSet(pitch);
           return tags.has(selectedTag);
         });
-      return matchesIndustry;
+      const effectiveStage: StartupStageSlug = parseStartupStage(pitch.startup_stage) ?? "idea";
+      const matchesStage = stageFilter === "all" || effectiveStage === stageFilter;
+      return matchesIndustry && matchesStage;
     });
-  }, [pitches, industryFilter]);
+  }, [pitches, industryFilter, stageFilter]);
 
   const currentPitch = useMemo(
     () => filteredPitches[currentIndex] ?? null,
@@ -132,7 +144,7 @@ export function VCFeed() {
 
   useEffect(() => {
     setCurrentIndex(0);
-  }, [industryFilter]);
+  }, [industryFilter, stageFilter]);
 
   const goToNextPitch = () => {
     setCurrentIndex((prev) => prev + 1);
@@ -424,7 +436,7 @@ export function VCFeed() {
       <InvestorNav />
       <main className="flex min-h-screen flex-col items-center justify-center gap-4 bg-white px-4 py-8">
       <div className="w-full max-w-3xl rounded-3xl border border-zinc-200 bg-white p-3 text-zinc-500 shadow-playful">
-        <p className="mb-3 text-xs font-semibold uppercase tracking-wide text-zinc-500">Filter</p>
+        <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-zinc-500">Industry</p>
         <div className="flex flex-wrap gap-2">
           {INDUSTRY_PILLS.map((pill) => {
             const isActive = industryFilter === pill;
@@ -444,6 +456,26 @@ export function VCFeed() {
             );
           })}
         </div>
+        <p className="mb-2 mt-4 text-xs font-semibold uppercase tracking-wide text-zinc-500">Stage</p>
+        <div className="flex flex-wrap gap-2">
+          {STAGE_PILLS.map((pill) => {
+            const isActive = stageFilter === pill;
+            return (
+              <button
+                key={pill}
+                type="button"
+                onClick={() => setStageFilter(pill)}
+                className={`rounded-full border px-3 py-1.5 text-xs font-semibold transition ${
+                  isActive
+                    ? "border-pitch-blue bg-pitch-blue/10 text-zinc-900"
+                    : "border-zinc-200 bg-white text-zinc-500 hover:border-zinc-300 hover:bg-zinc-50"
+                }`}
+              >
+                {pill === "all" ? "All stages" : STAGE_SHORT_LABEL[pill]}
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       <div className="text-center text-zinc-500">
@@ -459,6 +491,8 @@ export function VCFeed() {
           key={currentPitch.id}
           pitchId={currentPitch.id}
           startupName={currentPitch.startup_name}
+          industry={currentPitch.industry}
+          startupStage={currentPitch.startup_stage}
           videoUrl={currentPitch.video_url}
           registerVideoRef={(element) => {
             videoRef.current = element;

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { Gauge, LogOut, MessageCircle, Radar } from "lucide-react";
+import { Compass, FileSearch, Gauge, LogOut, MessageCircle, Radar } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import Logo from "@/components/ui/Logo";
 
@@ -10,6 +10,8 @@ const NAV = [
   { href: "/dashboard", label: "My Pitch Analytics", icon: Gauge },
   { href: "/founder/messages", label: "Messaging & Matches", icon: MessageCircle },
   { href: "/founder/research", label: "Investor Activity + VC Research", icon: Radar },
+  { href: "/founder/explore", label: "Explore Ideas", icon: Compass },
+  { href: "/founder/term-sheet", label: "Term Sheet Analyzer", icon: FileSearch },
 ] as const;
 
 export default function FounderDashboardSidebar() {

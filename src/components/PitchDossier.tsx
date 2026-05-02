@@ -2,12 +2,14 @@
 
 import { motion } from "framer-motion";
 import { useMemo, useState } from "react";
+import { parseStartupStage, STAGE_PILL_CLASS, STAGE_SHORT_LABEL } from "@/lib/startupStageUi";
 
 export type PitchDossierPitch = {
   id: string;
   startup_name: string;
   video_url?: string | null;
   industry?: string | null;
+  startup_stage?: string | null;
   mrr?: number | null;
   linkedin_url?: string | null;
   pitch_deck_url?: string | null;
@@ -39,6 +41,8 @@ function parseRoundDisplay(pitch: PitchDossierPitch): { raise: string; valuation
 }
 
 function stageLabel(pitch: PitchDossierPitch): string {
+  const slug = parseStartupStage(pitch.startup_stage);
+  if (slug) return STAGE_SHORT_LABEL[slug];
   const past = pitch.past_funding?.trim();
   if (past) return past;
   if (pitch.funding_goal?.toLowerCase().includes("seed")) return "Seed";
@@ -125,6 +129,7 @@ export default function PitchDossier({
 }: PitchDossierProps) {
   const [isResumeOpen, setIsResumeOpen] = useState(false);
   const spotlight = useMemo(() => buildSpotlightNarrative(pitch), [pitch]);
+  const dossierStageSlug = useMemo(() => parseStartupStage(pitch.startup_stage), [pitch.startup_stage]);
 
   const stagger = (i: number) => ({
     initial: { opacity: 0, y: 28 },
@@ -180,9 +185,19 @@ export default function PitchDossier({
                 <h2 className="mt-1.5 truncate text-lg font-medium tracking-[-0.02em] text-zinc-900 sm:text-xl">
                   {pitch.startup_name}
                 </h2>
-                <p className="mt-1 text-[11px] uppercase tracking-[0.18em] text-zinc-600">
-                  {pitch.industry ?? "—"} · {pitch.id.slice(0, 8)}
-                </p>
+                <div className="mt-1 flex flex-wrap items-center gap-2">
+                  <span className="inline-flex rounded-full border border-zinc-200 bg-zinc-50 px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-zinc-700">
+                    {pitch.industry ?? "—"}
+                  </span>
+                  {dossierStageSlug ? (
+                    <span
+                      className={`inline-flex rounded-full border px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider ${STAGE_PILL_CLASS[dossierStageSlug]}`}
+                    >
+                      {STAGE_SHORT_LABEL[dossierStageSlug]}
+                    </span>
+                  ) : null}
+                </div>
+                <p className="mt-1 text-[10px] uppercase tracking-[0.18em] text-zinc-500">{pitch.id.slice(0, 8)}</p>
               </div>
               <div className="flex shrink-0 flex-col items-end gap-2 sm:flex-row sm:items-center">
                 {pitch.resume_url ? (

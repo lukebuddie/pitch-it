@@ -7,7 +7,7 @@ import PitchPerformanceCard from "@/components/founder/PitchPerformanceCard";
 import FounderDashboardSidebar from "@/components/founder/FounderDashboardSidebar";
 import Logo from "@/components/ui/Logo";
 import { supabase } from "@/lib/supabase";
-import { LogOut } from "lucide-react";
+import { ChevronDown, ChevronUp, LogOut } from "lucide-react";
 
 type Pitch = {
   id: string;
@@ -23,6 +23,7 @@ type Pitch = {
   view_count?: number | null;
   views_count?: number | null;
   likes_count?: number | null;
+  public_likes_count?: number | null;
   calendly_url?: string | null;
   created_at?: string | null;
 };
@@ -30,6 +31,15 @@ type Pitch = {
 type FounderConnection = {
   id: string;
   pitch_id?: string | null;
+  status?: string | null;
+  created_at?: string | null;
+};
+
+type CoFounderRequestRow = {
+  id: string;
+  requester_name?: string | null;
+  requester_email?: string | null;
+  message?: string | null;
   status?: string | null;
   created_at?: string | null;
 };
@@ -48,6 +58,9 @@ export default function FounderDashboardPage() {
   const [pitchDeckFile, setPitchDeckFile] = useState<File | null>(null);
   const [isSavingProfile, setIsSavingProfile] = useState(false);
   const [connections, setConnections] = useState<FounderConnection[]>([]);
+  const [pendingCoFounderRequests, setPendingCoFounderRequests] = useState<CoFounderRequestRow[]>([]);
+  const [coFounderExpanded, setCoFounderExpanded] = useState(false);
+  const [coFounderActionId, setCoFounderActionId] = useState<string | null>(null);
 
   const pitch = useMemo(
     () => pitches.find((p) => p.id === activePitchId) ?? null,
@@ -155,11 +168,72 @@ export default function FounderDashboardPage() {
     void run();
   }, [activePitchId]);
 
+  useEffect(() => {
+    const loadPendingCoFounder = async () => {
+      if (!activePitchId) {
+        setPendingCoFounderRequests([]);
+        return;
+      }
+      const { data, error: reqError } = await supabase
+        .from("co_founder_requests")
+        .select("id, requester_name, requester_email, message, status, created_at")
+        .eq("pitch_id", activePitchId)
+        .eq("status", "pending")
+        .order("created_at", { ascending: false });
+
+      if (reqError) {
+        setPendingCoFounderRequests([]);
+        return;
+      }
+      setPendingCoFounderRequests((data as CoFounderRequestRow[]) ?? []);
+    };
+
+    void loadPendingCoFounder();
+  }, [activePitchId]);
+
+  useEffect(() => {
+    setCoFounderExpanded(false);
+  }, [activePitchId]);
+
   /** Same source as “My Pitch analytics” — backed by pitch_vc_views + views_count after migration. */
   const trackedViews = useMemo(() => {
     if (!pitch) return 0;
     return pitch.views_count ?? pitch.total_vc_views ?? pitch.view_count ?? 0;
   }, [pitch]);
+
+  const publicLikesCount = pitch?.public_likes_count ?? 0;
+  const pendingCoFounderCount = pendingCoFounderRequests.length;
+
+  const respondToCoFounderRequest = async (requestId: string, action: "accept" | "decline") => {
+    setCoFounderActionId(requestId);
+    setError(null);
+    try {
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
+      const token = session?.access_token;
+      if (!token) throw new Error("Please sign in again.");
+
+      const res = await fetch("/api/founder/co-founder-respond", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ request_id: requestId, action }),
+      });
+      const payload = (await res.json()) as { success?: boolean; error?: string };
+      if (!res.ok) {
+        throw new Error(payload.error ?? "Could not update request.");
+      }
+
+      setPendingCoFounderRequests((prev) => prev.filter((r) => r.id !== requestId));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not update co-founder request.");
+    } finally {
+      setCoFounderActionId(null);
+    }
+  };
 
   const hasWatchTracking = useMemo(() => {
     if (!pitch) return false;
@@ -312,7 +386,72 @@ export default function FounderDashboardPage() {
             </div>
           ) : null}
 
-          <PitchPerformanceCard viewsCount={trackedViews} matchesCount={matches} />
+          <PitchPerformanceCard
+            viewsCount={trackedViews}
+            matchesCount={matches}
+            publicLikesCount={publicLikesCount}
+            pendingCoFounderCount={pendingCoFounderCount}
+            coFounderPanel={
+              pendingCoFounderCount > 0 ? (
+                <div className="rounded-2xl border border-zinc-200 bg-zinc-50/80 p-4">
+                  <button
+                    type="button"
+                    onClick={() => setCoFounderExpanded((v) => !v)}
+                    className="flex w-full items-center justify-between gap-2 text-left text-sm font-semibold text-zinc-900"
+                  >
+                    <span>
+                      Pending co-founder requests ({pendingCoFounderCount})
+                    </span>
+                    {coFounderExpanded ? (
+                      <ChevronUp className="h-4 w-4 shrink-0 text-zinc-500" aria-hidden />
+                    ) : (
+                      <ChevronDown className="h-4 w-4 shrink-0 text-zinc-500" aria-hidden />
+                    )}
+                  </button>
+                  {coFounderExpanded ? (
+                    <ul className="mt-4 space-y-4">
+                      {pendingCoFounderRequests.map((req) => (
+                        <li
+                          key={req.id}
+                          className="rounded-2xl border border-zinc-200 bg-white p-4 shadow-sm"
+                        >
+                          <p className="font-medium text-zinc-900">
+                            {req.requester_name?.trim() || "Founder"}
+                            {req.requester_email ? (
+                              <span className="ml-2 text-sm font-normal text-zinc-500">
+                                ({req.requester_email})
+                              </span>
+                            ) : null}
+                          </p>
+                          <p className="mt-2 text-sm text-zinc-600">
+                            {req.message?.trim() || "—"}
+                          </p>
+                          <div className="mt-3 flex flex-wrap gap-2">
+                            <button
+                              type="button"
+                              disabled={coFounderActionId === req.id}
+                              onClick={() => void respondToCoFounderRequest(req.id, "accept")}
+                              className="rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
+                            >
+                              Accept
+                            </button>
+                            <button
+                              type="button"
+                              disabled={coFounderActionId === req.id}
+                              onClick={() => void respondToCoFounderRequest(req.id, "decline")}
+                              className="rounded-xl border border-zinc-200 bg-white px-3 py-1.5 text-xs font-semibold text-zinc-700 transition hover:bg-zinc-50 disabled:cursor-not-allowed disabled:opacity-50"
+                            >
+                              Decline
+                            </button>
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : null}
+                </div>
+              ) : null
+            }
+          />
           {!hasWatchTracking ? (
             <p className="text-sm text-zinc-500">
               VC view tracking is not yet configured for this pitch. Set up a database trigger or event write to

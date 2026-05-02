@@ -15,6 +15,7 @@ export default function FounderOnboardingPage() {
   const router = useRouter();
   const [startupName, setStartupName] = useState("");
   const [industry, setIndustry] = useState("");
+  const [startupStage, setStartupStage] = useState("");
   const [fundingGoal, setFundingGoal] = useState("");
   const [linkedinUrl, setLinkedinUrl] = useState("");
   const [tractionMetric, setTractionMetric] = useState("");
@@ -42,6 +43,7 @@ export default function FounderOnboardingPage() {
     return (
       !startupName.trim() ||
       !industry.trim() ||
+      !startupStage.trim() ||
       !fundingGoal.trim() ||
       !linkedinUrl.trim() ||
       !tractionMetric.trim() ||
@@ -57,6 +59,7 @@ export default function FounderOnboardingPage() {
   }, [
     startupName,
     industry,
+    startupStage,
     fundingGoal,
     linkedinUrl,
     tractionMetric,
@@ -135,6 +138,7 @@ export default function FounderOnboardingPage() {
       payload.append("pitchId", pitchId);
       payload.append("startupName", startupName.trim());
       payload.append("industry", industry.trim());
+      payload.append("startupStage", startupStage.trim());
       payload.append("fundingGoal", fundingGoal.trim());
       payload.append("linkedinUrl", linkedinUrl.trim());
       payload.append("tractionMetric", tractionMetric.trim());
@@ -299,6 +303,27 @@ export default function FounderOnboardingPage() {
               <option value="Consumer">Consumer</option>
               <option value="HealthTech">HealthTech</option>
               <option value="Hardware">Hardware</option>
+            </select>
+          </div>
+
+          <div className="space-y-2">
+            <label htmlFor="startupStage" className="text-sm font-medium text-zinc-900">
+              Startup Stage
+            </label>
+            <select
+              id="startupStage"
+              name="startupStage"
+              value={startupStage}
+              onChange={(event) => setStartupStage(event.target.value)}
+              className="w-full rounded-2xl border border-zinc-200 bg-white px-3 py-2 text-sm text-zinc-900 outline-none ring-pitch-blue/20 transition focus:ring-2 focus:ring-pitch-blue/40"
+              required
+            >
+              <option value="">Select startup stage</option>
+              <option value="idea">Idea Stage — I have a concept, no product yet</option>
+              <option value="pre-seed">Pre-Seed — Building MVP or early prototype</option>
+              <option value="seed">Seed — Product exists, finding product-market fit</option>
+              <option value="series-a">Series A — Scaling a proven model</option>
+              <option value="series-b">Series B — Expanding at scale</option>
             </select>
           </div>
 

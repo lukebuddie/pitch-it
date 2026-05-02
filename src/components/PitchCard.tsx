@@ -5,9 +5,12 @@ import { motion, useMotionValue, useTransform, type PanInfo } from "framer-motio
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Volume2, VolumeX } from "lucide-react";
 import { supabase } from "@/lib/supabase";
+import { parseStartupStage, STAGE_PILL_CLASS, STAGE_SHORT_LABEL } from "@/lib/startupStageUi";
 
 type PitchCardProps = {
   startupName?: string;
+  industry?: string | null;
+  startupStage?: string | null;
   videoUrl?: string | null;
   pitchId?: string | null;
   registerVideoRef?: (element: HTMLVideoElement | null) => void;
@@ -26,6 +29,8 @@ const sessionLikeKey = (id: string) => `vd:metric:like:${id}`;
 
 export default function PitchCard({
   startupName = "Startup Name",
+  industry,
+  startupStage,
   videoUrl,
   pitchId,
   registerVideoRef,
@@ -43,6 +48,7 @@ export default function PitchCard({
   const rejectOpacity = useTransform(x, [-120, -20], [1, 0]);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const localVideoRef = useRef<HTMLVideoElement | null>(null);
+  const stageSlug = parseStartupStage(startupStage);
 
   /** Ensure the next card plays after swipe (new mount); avoids relying only on IO initial callback. */
   useEffect(() => {
@@ -235,6 +241,22 @@ export default function PitchCard({
 
           <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-white/80 via-white/40 to-transparent p-5">
             <h2 className="text-2xl font-bold">{startupName}</h2>
+            {(industry?.trim() || stageSlug) ? (
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                {industry?.trim() ? (
+                  <span className="inline-flex rounded-full border border-zinc-200 bg-white/90 px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-zinc-700 backdrop-blur">
+                    {industry.trim()}
+                  </span>
+                ) : null}
+                {stageSlug ? (
+                  <span
+                    className={`inline-flex rounded-full border px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider backdrop-blur ${STAGE_PILL_CLASS[stageSlug]}`}
+                  >
+                    {STAGE_SHORT_LABEL[stageSlug]}
+                  </span>
+                ) : null}
+              </div>
+            ) : null}
             <p className="mt-1 text-sm text-zinc-500">Check to match (like), X to pass.</p>
             {onOpenDossier ? (
               <button
