@@ -38,6 +38,7 @@ type Pitch = {
   calendly_url?: string | null;
   founder_email?: string | null;
   startup_stage?: string | null;
+  video_caption?: string | null;
   is_active: boolean;
   video_tags?: unknown;
   pitch_deck_tags?: unknown;
@@ -491,6 +492,7 @@ export function VCFeed() {
           key={currentPitch.id}
           pitchId={currentPitch.id}
           startupName={currentPitch.startup_name}
+          videoCaption={currentPitch.video_caption}
           industry={currentPitch.industry}
           startupStage={currentPitch.startup_stage}
           videoUrl={currentPitch.video_url}

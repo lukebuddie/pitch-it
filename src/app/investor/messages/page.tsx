@@ -7,17 +7,20 @@ import { supabase } from "@/lib/supabase";
 
 type Pitch = {
   id: string;
+  founder_id?: string | null;
   startup_name?: string | null;
   founder_email?: string | null;
   funding_goal?: string | null;
   video_url?: string | null;
   calendly_url?: string | null;
+  pitch_deck_url?: string | null;
   the_ask?: string | null;
 };
 
 type Connection = {
   id: string;
   pitch_id?: string | null;
+  vc_id?: string | null;
   status?: string | null;
   created_at?: string | null;
 };
@@ -28,6 +31,7 @@ type MessageSummary = {
   body: string;
   created_at: string;
   sender_role?: "investor" | "founder";
+  sender_id?: string | null;
 };
 
 export default function InvestorMessagesPage() {
@@ -106,6 +110,14 @@ export default function InvestorMessagesPage() {
     [connections, activeConnectionId]
   );
   const activeConnectionPitch = activeConnection?.pitch_id ? pitchById.get(activeConnection.pitch_id) ?? null : null;
+
+  const founderThreadLabel = useMemo(() => {
+    const e = activeConnectionPitch?.founder_email?.trim();
+    if (!e?.includes("@")) return null;
+    const local = e.split("@")[0]?.replace(/[._]+/g, " ").trim();
+    if (!local) return null;
+    return local.replace(/\b\w/g, (c) => c.toUpperCase());
+  }, [activeConnectionPitch]);
 
   if (isLoading) {
     return <main className="flex min-h-screen items-center justify-center bg-white text-zinc-500">Loading messages...</main>;
@@ -203,13 +215,23 @@ export default function InvestorMessagesPage() {
                   {openConversationId === activeConnection.id ? "Hide Conversation" : "Open Conversation"}
                 </button>
                 {openConversationId === activeConnection.id ? (
-                  <DealRoom
-                    connectionId={activeConnection.id}
-                    startupName={activeConnectionPitch.startup_name ?? "Startup"}
-                    videoUrl={activeConnectionPitch.video_url}
-                    theAsk={activeConnectionPitch.the_ask ?? activeConnectionPitch.funding_goal}
-                    viewerRole="investor"
-                  />
+                        <DealRoom
+                          channelType="investor"
+                          connectionId={activeConnection.id}
+                          startupName={activeConnectionPitch.startup_name ?? "Startup"}
+                          videoUrl={activeConnectionPitch.video_url}
+                          theAsk={activeConnectionPitch.the_ask ?? activeConnectionPitch.funding_goal}
+                          pitchDeckUrl={activeConnectionPitch.pitch_deck_url ?? null}
+                          calendlyUrl={activeConnectionPitch.calendly_url ?? null}
+                          threadVcUserId={activeConnection.vc_id ?? null}
+                          threadFounderUserId={
+                            typeof activeConnectionPitch.founder_id === "string"
+                              ? activeConnectionPitch.founder_id
+                              : null
+                          }
+                          founderThreadLabel={founderThreadLabel}
+                          viewerRole="investor"
+                        />
                 ) : null}
               </div>
             ) : null}

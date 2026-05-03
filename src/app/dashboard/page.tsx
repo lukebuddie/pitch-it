@@ -3,15 +3,22 @@
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import DashboardProInsights from "@/components/founder/DashboardProInsights";
 import PitchPerformanceCard from "@/components/founder/PitchPerformanceCard";
+import ShareYourIdeaCard from "@/components/founder/ShareYourIdeaCard";
 import FounderDashboardSidebar from "@/components/founder/FounderDashboardSidebar";
 import Logo from "@/components/ui/Logo";
 import { supabase } from "@/lib/supabase";
-import { ChevronDown, ChevronUp, LogOut } from "lucide-react";
+import { CheckCircle2, ChevronDown, ChevronUp, Loader2, LogOut } from "lucide-react";
+
+function siteOrigin(): string {
+  return (process.env.NEXT_PUBLIC_SITE_URL ?? "https://pitchit.app").replace(/\/$/, "");
+}
 
 type Pitch = {
   id: string;
   startup_name?: string | null;
+  share_token?: string | null;
   founder_email?: string | null;
   funding_goal?: string | null;
   linkedin_url?: string | null;
@@ -26,6 +33,9 @@ type Pitch = {
   public_likes_count?: number | null;
   calendly_url?: string | null;
   created_at?: string | null;
+  university?: string | null;
+  university_email?: string | null;
+  university_email_verified?: boolean | null;
 };
 
 type FounderConnection = {
@@ -37,6 +47,7 @@ type FounderConnection = {
 
 type CoFounderRequestRow = {
   id: string;
+  requester_id?: string | null;
   requester_name?: string | null;
   requester_email?: string | null;
   message?: string | null;
@@ -61,6 +72,12 @@ export default function FounderDashboardPage() {
   const [pendingCoFounderRequests, setPendingCoFounderRequests] = useState<CoFounderRequestRow[]>([]);
   const [coFounderExpanded, setCoFounderExpanded] = useState(false);
   const [coFounderActionId, setCoFounderActionId] = useState<string | null>(null);
+
+  const [uniEmailInput, setUniEmailInput] = useState("");
+  const [uniCode, setUniCode] = useState("");
+  const [uniCodeSent, setUniCodeSent] = useState(false);
+  const [uniBusy, setUniBusy] = useState(false);
+  const [uniMessage, setUniMessage] = useState<string | null>(null);
 
   const pitch = useMemo(
     () => pitches.find((p) => p.id === activePitchId) ?? null,
@@ -127,6 +144,18 @@ export default function FounderDashboardPage() {
   }, [pitch?.id, pitch?.linkedin_url, pitch?.calendly_url]);
 
   useEffect(() => {
+    if (!pitch) return;
+    setUniMessage(null);
+    if (pitch.university_email_verified) {
+      setUniCodeSent(false);
+      setUniCode("");
+      setUniEmailInput(pitch.university_email?.trim() ?? "");
+    } else {
+      setUniEmailInput(pitch.university_email?.trim() ?? "");
+    }
+  }, [pitch?.id, pitch?.university_email, pitch?.university_email_verified]);
+
+  useEffect(() => {
     const loadConnections = async () => {
       if (pitches.length === 0) {
         setConnections([]);
@@ -176,7 +205,7 @@ export default function FounderDashboardPage() {
       }
       const { data, error: reqError } = await supabase
         .from("co_founder_requests")
-        .select("id, requester_name, requester_email, message, status, created_at")
+        .select("id, requester_id, requester_name, requester_email, message, status, created_at")
         .eq("pitch_id", activePitchId)
         .eq("status", "pending")
         .order("created_at", { ascending: false });
@@ -204,7 +233,51 @@ export default function FounderDashboardPage() {
   const publicLikesCount = pitch?.public_likes_count ?? 0;
   const pendingCoFounderCount = pendingCoFounderRequests.length;
 
-  const respondToCoFounderRequest = async (requestId: string, action: "accept" | "decline") => {
+  const acceptCoFounderRequest = async (req: CoFounderRequestRow) => {
+    const requesterId = req.requester_id?.trim();
+    if (!activePitchId || !requesterId) {
+      setError("This request is missing a requester id; ask them to send a new request from a signed-in account.");
+      return;
+    }
+
+    setCoFounderActionId(req.id);
+    setError(null);
+    try {
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
+      const token = session?.access_token;
+      if (!token) throw new Error("Please sign in again.");
+
+      const res = await fetch("/api/founder/accept-cofounder-request", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          requestId: req.id,
+          pitchId: activePitchId,
+          requesterId,
+        }),
+      });
+      const payload = (await res.json()) as { success?: boolean; connectionId?: string; error?: string };
+      if (!res.ok) {
+        throw new Error(payload.error ?? "Could not accept request.");
+      }
+
+      setPendingCoFounderRequests((prev) => prev.filter((r) => r.id !== req.id));
+      if (payload.connectionId) {
+        router.push(`/founder/messages/cofounder/${payload.connectionId}`);
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not accept co-founder request.");
+    } finally {
+      setCoFounderActionId(null);
+    }
+  };
+
+  const declineCoFounderRequest = async (requestId: string) => {
     setCoFounderActionId(requestId);
     setError(null);
     try {
@@ -220,7 +293,7 @@ export default function FounderDashboardPage() {
           Authorization: `Bearer ${token}`,
           "Content-Type": "application/json",
         },
-        body: JSON.stringify({ request_id: requestId, action }),
+        body: JSON.stringify({ request_id: requestId, action: "decline" }),
       });
       const payload = (await res.json()) as { success?: boolean; error?: string };
       if (!res.ok) {
@@ -304,6 +377,91 @@ export default function FounderDashboardPage() {
     await supabase.auth.signOut();
     router.push("/");
     router.refresh();
+  };
+
+  const sendUniversityCode = async () => {
+    if (!activePitchId || !uniEmailInput.trim()) return;
+    setUniBusy(true);
+    setUniMessage(null);
+    try {
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
+      const token = session?.access_token;
+      if (!token) throw new Error("Please sign in again.");
+
+      const res = await fetch("/api/founder/verify-university-email", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          universityEmail: uniEmailInput.trim(),
+          pitchId: activePitchId,
+        }),
+      });
+      const payload = (await res.json()) as { success?: boolean; error?: string };
+      if (!res.ok) throw new Error(payload.error ?? "Could not send code.");
+      setUniCodeSent(true);
+      setUniMessage("Check your inbox for the 6-digit code.");
+    } catch (e) {
+      setUniMessage(e instanceof Error ? e.message : "Something went wrong.");
+    } finally {
+      setUniBusy(false);
+    }
+  };
+
+  const verifyUniversityCode = async () => {
+    if (!activePitchId || !uniEmailInput.trim() || !uniCode.trim()) return;
+    setUniBusy(true);
+    setUniMessage(null);
+    try {
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
+      const token = session?.access_token;
+      if (!token) throw new Error("Please sign in again.");
+
+      const res = await fetch("/api/founder/verify-university-email", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          universityEmail: uniEmailInput.trim(),
+          pitchId: activePitchId,
+          code: uniCode.trim(),
+        }),
+      });
+      const payload = (await res.json()) as {
+        success?: boolean;
+        university?: string | null;
+        error?: string;
+      };
+      if (!res.ok) throw new Error(payload.error ?? "Verification failed.");
+
+      setPitches((prev) =>
+        prev.map((p) =>
+          p.id === activePitchId
+            ? {
+                ...p,
+                university_email: uniEmailInput.trim().toLowerCase(),
+                university_email_verified: true,
+                university: payload.university ?? p.university ?? null,
+              }
+            : p
+        )
+      );
+      setUniCodeSent(false);
+      setUniCode("");
+      setUniMessage("University email verified.");
+    } catch (e) {
+      setUniMessage(e instanceof Error ? e.message : "Something went wrong.");
+    } finally {
+      setUniBusy(false);
+    }
   };
 
   if (isLoading) {
@@ -430,7 +588,7 @@ export default function FounderDashboardPage() {
                             <button
                               type="button"
                               disabled={coFounderActionId === req.id}
-                              onClick={() => void respondToCoFounderRequest(req.id, "accept")}
+                              onClick={() => void acceptCoFounderRequest(req)}
                               className="rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
                             >
                               Accept
@@ -438,7 +596,7 @@ export default function FounderDashboardPage() {
                             <button
                               type="button"
                               disabled={coFounderActionId === req.id}
-                              onClick={() => void respondToCoFounderRequest(req.id, "decline")}
+                              onClick={() => void declineCoFounderRequest(req.id)}
                               className="rounded-xl border border-zinc-200 bg-white px-3 py-1.5 text-xs font-semibold text-zinc-700 transition hover:bg-zinc-50 disabled:cursor-not-allowed disabled:opacity-50"
                             >
                               Decline
@@ -452,6 +610,24 @@ export default function FounderDashboardPage() {
               ) : null
             }
           />
+
+          <DashboardProInsights activePitchId={activePitchId} />
+
+          {pitch?.share_token ? (
+            <ShareYourIdeaCard
+              shareUrl={`${siteOrigin()}/p/${pitch.share_token}`}
+              startupName={pitch.startup_name?.trim() || "this startup"}
+            />
+          ) : (
+            <section className="rounded-3xl border border-amber-200 bg-amber-50/80 p-5 shadow-playful">
+              <h2 className="text-lg font-semibold text-amber-950">Share link</h2>
+              <p className="mt-1 text-sm text-amber-900/90">
+                No <code className="rounded bg-amber-100/80 px-1 text-xs">share_token</code> on this pitch yet. Run the
+                platform migration in Supabase (adds share tokens) or save the pitch again from onboarding.
+              </p>
+            </section>
+          )}
+
           {!hasWatchTracking ? (
             <p className="text-sm text-zinc-500">
               VC view tracking is not yet configured for this pitch. Set up a database trigger or event write to
@@ -545,6 +721,110 @@ export default function FounderDashboardPage() {
                 {isSavingProfile ? "Saving..." : "Save Profile"}
               </button>
             </form>
+          </section>
+
+          <section className="scroll-mt-8 rounded-3xl border border-zinc-200 bg-white p-6 shadow-playful">
+            <h2 className="text-xl font-semibold">University email</h2>
+            <p className="mt-1 text-sm text-zinc-500">
+              Verify a .edu or recognized campus domain to show a trust badge on the explore feed.
+            </p>
+
+            {!pitch ? null : pitch.university_email_verified ? (
+              <div className="mt-5 flex flex-col gap-2 rounded-2xl border border-emerald-200 bg-emerald-50/90 px-4 py-4">
+                <p className="flex items-center gap-2 text-sm font-semibold text-emerald-900">
+                  <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-600" aria-hidden />
+                  University verified
+                </p>
+                <p className="text-sm text-emerald-900/90">
+                  <span className="font-medium">Email:</span> {pitch.university_email ?? "—"}
+                </p>
+                {pitch.university?.trim() ? (
+                  <p className="text-sm text-emerald-900/90">
+                    <span className="font-medium">School:</span> {pitch.university.trim()}
+                  </p>
+                ) : null}
+              </div>
+            ) : (
+              <div className="mt-5 space-y-4">
+                <div className="space-y-2">
+                  <label htmlFor="uniEmail" className="text-sm font-medium text-zinc-900">
+                    University email
+                  </label>
+                  <input
+                    id="uniEmail"
+                    type="email"
+                    autoComplete="email"
+                    value={uniEmailInput}
+                    onChange={(e) => setUniEmailInput(e.target.value)}
+                    placeholder="you@university.edu"
+                    disabled={uniBusy || uniCodeSent}
+                    className="w-full rounded-2xl border border-zinc-200 bg-white px-3 py-2 text-sm outline-none ring-pitch-blue/20 transition focus:ring-2 focus:ring-pitch-blue/40 disabled:bg-zinc-50"
+                  />
+                </div>
+
+                {!uniCodeSent ? (
+                  <button
+                    type="button"
+                    disabled={uniBusy || !uniEmailInput.trim() || !activePitchId}
+                    onClick={() => void sendUniversityCode()}
+                    className="inline-flex items-center gap-2 rounded-2xl bg-pitch-blue px-4 py-2 text-sm font-semibold text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:bg-zinc-200 disabled:text-zinc-500"
+                  >
+                    {uniBusy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : null}
+                    Send verification code
+                  </button>
+                ) : (
+                  <div className="space-y-3">
+                    <div className="space-y-2">
+                      <label htmlFor="uniCode" className="text-sm font-medium text-zinc-900">
+                        6-digit code
+                      </label>
+                      <input
+                        id="uniCode"
+                        type="text"
+                        inputMode="numeric"
+                        maxLength={6}
+                        value={uniCode}
+                        onChange={(e) => setUniCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                        placeholder="000000"
+                        disabled={uniBusy}
+                        className="w-full rounded-2xl border border-zinc-200 bg-white px-3 py-2 text-sm tracking-widest outline-none ring-pitch-blue/20 transition focus:ring-2 focus:ring-pitch-blue/40"
+                      />
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        disabled={uniBusy || uniCode.length !== 6}
+                        onClick={() => void verifyUniversityCode()}
+                        className="inline-flex items-center gap-2 rounded-2xl bg-pitch-blue px-4 py-2 text-sm font-semibold text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:bg-zinc-200 disabled:text-zinc-500"
+                      >
+                        {uniBusy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : null}
+                        Verify
+                      </button>
+                      <button
+                        type="button"
+                        disabled={uniBusy}
+                        onClick={() => {
+                          setUniCodeSent(false);
+                          setUniCode("");
+                          setUniMessage(null);
+                        }}
+                        className="rounded-2xl border border-zinc-200 bg-white px-4 py-2 text-sm font-medium text-zinc-700 hover:bg-zinc-50"
+                      >
+                        Use a different email
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {uniMessage ? (
+                  <p
+                    className={`text-sm ${uniMessage.includes("verified") || uniMessage.includes("inbox") ? "text-emerald-600" : "text-rose-600"}`}
+                  >
+                    {uniMessage}
+                  </p>
+                ) : null}
+              </div>
+            )}
           </section>
         </div>
       </main>

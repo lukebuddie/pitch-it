@@ -10,6 +10,7 @@ import { Command, GaugeCircle, Radar, RefreshCw, Search, Sparkles, Star } from "
 
 type Pitch = {
   id: string;
+  founder_id?: string | null;
   startup_name?: string | null;
   industry?: string | null;
   funding_goal?: string | null;
@@ -40,6 +41,7 @@ type InvestorProfile = {
 type Connection = {
   id: string;
   pitch_id?: string | null;
+  vc_id?: string | null;
   status?: string | null;
   created_at?: string | null;
 };
@@ -50,6 +52,7 @@ type MessageSummary = {
   body: string;
   created_at: string;
   sender_role?: "investor" | "founder";
+  sender_id?: string | null;
 };
 
 type VettingReportRow = {
@@ -362,6 +365,14 @@ export default function InvestorDashboardPage() {
     [connections, activeConnectionId]
   );
   const activeConnectionPitch = activeConnection?.pitch_id ? pitchById.get(activeConnection.pitch_id) ?? null : null;
+
+  const founderThreadLabel = useMemo(() => {
+    const e = activeConnectionPitch?.founder_email?.trim();
+    if (!e?.includes("@")) return null;
+    const local = e.split("@")[0]?.replace(/[._]+/g, " ").trim();
+    if (!local) return null;
+    return local.replace(/\b\w/g, (c) => c.toUpperCase());
+  }, [activeConnectionPitch]);
 
   const vettingHabits = useMemo(() => {
     const raw = vettingReport?.habits_and_red_flags;
@@ -687,10 +698,20 @@ export default function InvestorDashboardPage() {
                       </div>
                       {openConversationId === activeConnection.id ? (
                         <DealRoom
+                          channelType="investor"
                           connectionId={activeConnection.id}
                           startupName={activeConnectionPitch.startup_name ?? "Startup"}
                           videoUrl={activeConnectionPitch.video_url}
                           theAsk={activeConnectionPitch.the_ask ?? activeConnectionPitch.funding_goal}
+                          pitchDeckUrl={activeConnectionPitch.pitch_deck_url ?? null}
+                          calendlyUrl={activeConnectionPitch.calendly_url ?? null}
+                          threadVcUserId={activeConnection.vc_id ?? null}
+                          threadFounderUserId={
+                            typeof activeConnectionPitch.founder_id === "string"
+                              ? activeConnectionPitch.founder_id
+                              : null
+                          }
+                          founderThreadLabel={founderThreadLabel}
                           viewerRole="investor"
                         />
                       ) : null}

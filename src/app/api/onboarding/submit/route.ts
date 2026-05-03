@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { isValidCalendlyUrl, normalizeCalendlyUrl } from "@/lib/calendly";
-import { industryToTags, mergeUniqueTags, parseTagInput } from "@/lib/tagging";
+import { industryToTags, mergeUniqueTags } from "@/lib/tagging";
 
 const PITCH_VIDEO_BUCKET = "pitch-videos";
 const PITCH_DECK_BUCKET = "pitch-decks";
@@ -10,24 +10,21 @@ const isJwtLike = (value: string) => value.split(".").length === 3;
 
 const sanitizeFileName = (fileName: string) => fileName.replace(/[^a-zA-Z0-9._-]/g, "_");
 
-const isValidLinkedInUrl = (value: string) => {
-  try {
-    const parsed = new URL(value.trim());
-    return (
-      (parsed.protocol === "https:" || parsed.protocol === "http:") &&
-      parsed.hostname.toLowerCase().includes("linkedin.com")
-    );
-  } catch {
-    return false;
-  }
-};
-
 const MISSING_COLUMN_REGEX = /Could not find the '([^']+)' column of 'pitches'/i;
 const NULL_CONSTRAINT_REGEX = /null value in column "([^"]+)"/i;
 const VALID_STARTUP_STAGES = new Set(["idea", "pre-seed", "seed", "series-a", "series-b"]);
 const NOT_NULL_DEFAULTS: Record<string, unknown> = {
   industry: "Unspecified",
   mrr: 0,
+};
+
+/** Legacy columns we no longer collect on the short pitch form — keep DB happy if NOT NULL. */
+const PITCH_PLACEHOLDER = {
+  linkedin_url: "https://www.linkedin.com/",
+  funding_goal: "Not specified",
+  the_ask: "Not specified",
+  deep_dive_traction: "Not specified",
+  fund_primary_use: "Not specified",
 };
 
 const upsertPitchWithSchemaFallback = async (
@@ -111,8 +108,6 @@ export async function POST(request: Request) {
       );
     }
 
-    // In this app/runtime, storage upload expects a JWT-like service_role key.
-    // Return a clear error instead of opaque "Invalid Compact JWS".
     if (!isJwtLike(supabaseServiceRoleKey)) {
       return NextResponse.json(
         {
@@ -138,36 +133,28 @@ export async function POST(request: Request) {
     const startupNameRaw = formData.get("startupName");
     const industryRaw = formData.get("industry");
     const startupStageRaw = formData.get("startupStage");
-    const fundingGoalRaw = formData.get("fundingGoal");
-    const linkedinUrlRaw = formData.get("linkedinUrl");
     const tractionMetricRaw = formData.get("tractionMetric");
-    const theAskRaw = formData.get("theAsk");
-    const deepDiveTractionRaw = formData.get("deepDiveTraction");
-    const fundPrimaryUseRaw = formData.get("fundPrimaryUse");
     const pastFundingRaw = formData.get("pastFunding");
     const founderEmailRaw = formData.get("founderEmail");
+    const founderIdRaw = formData.get("founderId");
     const videoFileRaw = formData.get("videoFile");
     const pitchDeckFileRaw = formData.get("pitchDeckFile");
     const resumeFileRaw = formData.get("resumeFile");
     const calendlyUrlRaw = formData.get("calendlyUrl");
-    const videoTagsRaw = formData.get("videoTags");
-    const pitchDeckTagsRaw = formData.get("pitchDeckTags");
+    const oneLinerRaw = formData.get("oneLiner");
+
+    const pitchDeckFile =
+      pitchDeckFileRaw instanceof File && pitchDeckFileRaw.size > 0 ? pitchDeckFileRaw : null;
+    const resumeFile = resumeFileRaw instanceof File && resumeFileRaw.size > 0 ? resumeFileRaw : null;
 
     if (
       typeof pitchIdRaw !== "string" ||
       typeof startupNameRaw !== "string" ||
       typeof industryRaw !== "string" ||
       typeof startupStageRaw !== "string" ||
-      typeof fundingGoalRaw !== "string" ||
-      typeof linkedinUrlRaw !== "string" ||
       typeof tractionMetricRaw !== "string" ||
-      typeof theAskRaw !== "string" ||
-      typeof deepDiveTractionRaw !== "string" ||
-      typeof fundPrimaryUseRaw !== "string" ||
       typeof pastFundingRaw !== "string" ||
-      !(videoFileRaw instanceof File) ||
-      !(pitchDeckFileRaw instanceof File) ||
-      !(resumeFileRaw instanceof File)
+      !(videoFileRaw instanceof File)
     ) {
       return NextResponse.json({ error: "Missing required onboarding fields." }, { status: 400 });
     }
@@ -176,37 +163,28 @@ export async function POST(request: Request) {
     const startupName = startupNameRaw.trim();
     const industry = industryRaw.trim();
     const startupStage = startupStageRaw.trim();
-    const fundingGoal = fundingGoalRaw.trim();
-    const linkedinUrl = linkedinUrlRaw.trim();
     const tractionMetric = tractionMetricRaw.trim();
-    const theAsk = theAskRaw.trim();
-    const deepDiveTraction = deepDiveTractionRaw.trim();
-    const fundPrimaryUse = fundPrimaryUseRaw.trim();
     const pastFunding = pastFundingRaw.trim();
     const founderEmail = typeof founderEmailRaw === "string" ? founderEmailRaw.trim() : "";
-    const videoTags = typeof videoTagsRaw === "string" ? parseTagInput(videoTagsRaw) : [];
-    const pitchDeckTags = typeof pitchDeckTagsRaw === "string" ? parseTagInput(pitchDeckTagsRaw) : [];
+    const founderId =
+      typeof founderIdRaw === "string" && founderIdRaw.trim().length > 0 ? founderIdRaw.trim() : null;
+    const oneLiner = typeof oneLinerRaw === "string" ? oneLinerRaw.trim() : "";
     const industryTags = industryToTags(industry);
 
-    if (
-      !pitchId ||
-      !startupName ||
-      !industry ||
-      !startupStage ||
-      !fundingGoal ||
-      !linkedinUrl ||
-      !tractionMetric ||
-      !theAsk ||
-      !deepDiveTraction ||
-      !fundPrimaryUse ||
-      !pastFunding
-    ) {
-      return NextResponse.json({ error: "All onboarding fields are required." }, { status: 400 });
+    if (!pitchId || !startupName || !industry || !startupStage || !tractionMetric || !pastFunding || !oneLiner) {
+      return NextResponse.json({ error: "All required fields must be filled." }, { status: 400 });
     }
 
-    if (!isValidLinkedInUrl(linkedinUrl)) {
-      return NextResponse.json({ error: "Please provide a valid LinkedIn URL." }, { status: 400 });
+    if (oneLiner.length < 12) {
+      return NextResponse.json(
+        { error: "One liner must be at least 12 characters — think elevator pitch, not a title." },
+        { status: 400 }
+      );
     }
+    if (oneLiner.length > 280) {
+      return NextResponse.json({ error: "One liner must be 280 characters or fewer." }, { status: 400 });
+    }
+
     if (!VALID_STARTUP_STAGES.has(startupStage)) {
       return NextResponse.json({ error: "Please select a valid startup stage." }, { status: 400 });
     }
@@ -223,11 +201,11 @@ export async function POST(request: Request) {
       calendlyUrl = normalizeCalendlyUrl(calendlyStr);
     }
 
-    if (pitchDeckFileRaw.type !== "application/pdf") {
+    if (pitchDeckFile && pitchDeckFile.type !== "application/pdf") {
       return NextResponse.json({ error: "Pitch deck must be a PDF file." }, { status: 400 });
     }
 
-    if (resumeFileRaw.type !== "application/pdf") {
+    if (resumeFile && resumeFile.type !== "application/pdf") {
       return NextResponse.json({ error: "Resume must be a PDF file." }, { status: 400 });
     }
 
@@ -239,59 +217,73 @@ export async function POST(request: Request) {
       contentType: videoFileRaw.type || undefined,
     });
 
-    const pitchDeckUrl = await uploadFileToPublicBucket({
-      supabaseAdmin,
-      bucket: PITCH_DECK_BUCKET,
-      file: pitchDeckFileRaw,
-      pitchId,
-      contentType: "application/pdf",
-    });
-
-    let resumeUrl: string;
-    try {
-      resumeUrl = await uploadFileToPublicBucket({
+    let pitchDeckUrl: string | null = null;
+    if (pitchDeckFile) {
+      pitchDeckUrl = await uploadFileToPublicBucket({
         supabaseAdmin,
-        bucket: resumesBucketName,
-        file: resumeFileRaw,
+        bucket: PITCH_DECK_BUCKET,
+        file: pitchDeckFile,
         pitchId,
         contentType: "application/pdf",
       });
-    } catch (resumeUploadError) {
-      if (
-        resumeUploadError instanceof Error &&
-        /bucket not found/i.test(resumeUploadError.message)
-      ) {
-        return NextResponse.json(
-          {
-            error: `Could not upload resume: bucket '${resumesBucketName}' not found. Create this bucket in Supabase Storage (set it to Public), or set SUPABASE_RESUMES_BUCKET in .env.local to your existing bucket name.`,
-          },
-          { status: 500 }
-        );
-      }
-      throw resumeUploadError;
     }
 
-    const pitchSaveError = await upsertPitchWithSchemaFallback(supabaseAdmin, {
+    let resumeUrl: string | null = null;
+    if (resumeFile) {
+      try {
+        resumeUrl = await uploadFileToPublicBucket({
+          supabaseAdmin,
+          bucket: resumesBucketName,
+          file: resumeFile,
+          pitchId,
+          contentType: "application/pdf",
+        });
+      } catch (resumeUploadError) {
+        if (
+          resumeUploadError instanceof Error &&
+          /bucket not found/i.test(resumeUploadError.message)
+        ) {
+          return NextResponse.json(
+            {
+              error: `Could not upload resume: bucket '${resumesBucketName}' not found. Create this bucket in Supabase Storage (set it to Public), or set SUPABASE_RESUMES_BUCKET in .env.local to your existing bucket name.`,
+            },
+            { status: 500 }
+          );
+        }
+        throw resumeUploadError;
+      }
+    }
+
+    const row: Record<string, unknown> = {
       id: pitchId,
       startup_name: startupName,
       industry,
       startup_stage: startupStage,
-      funding_goal: fundingGoal,
-      linkedin_url: linkedinUrl,
+      funding_goal: PITCH_PLACEHOLDER.funding_goal,
+      linkedin_url: PITCH_PLACEHOLDER.linkedin_url,
       traction_notes: tractionMetric,
-      the_ask: theAsk,
-      deep_dive_traction: deepDiveTraction,
-      fund_primary_use: fundPrimaryUse,
+      the_ask: PITCH_PLACEHOLDER.the_ask,
+      deep_dive_traction: PITCH_PLACEHOLDER.deep_dive_traction,
+      fund_primary_use: PITCH_PLACEHOLDER.fund_primary_use,
       past_funding: pastFunding,
       video_url: videoUrl,
-      pitch_deck_url: pitchDeckUrl,
-      resume_url: resumeUrl,
-      video_tags: mergeUniqueTags(videoTags, industryTags),
-      pitch_deck_tags: mergeUniqueTags(pitchDeckTags, industryTags),
+      video_caption: oneLiner,
+      video_tags: mergeUniqueTags([], industryTags),
+      pitch_deck_tags: mergeUniqueTags([], industryTags),
       founder_email: founderEmail || null,
+      ...(founderId ? { founder_id: founderId } : {}),
       is_active: true,
       ...(calendlyUrl !== null ? { calendly_url: calendlyUrl } : {}),
-    });
+    };
+
+    if (pitchDeckUrl) {
+      row.pitch_deck_url = pitchDeckUrl;
+    }
+    if (resumeUrl) {
+      row.resume_url = resumeUrl;
+    }
+
+    const pitchSaveError = await upsertPitchWithSchemaFallback(supabaseAdmin, row);
 
     if (pitchSaveError) {
       return NextResponse.json({ error: `Could not save pitch: ${pitchSaveError.message}` }, { status: 500 });

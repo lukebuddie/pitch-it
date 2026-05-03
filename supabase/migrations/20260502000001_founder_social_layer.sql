@@ -4,6 +4,10 @@
 -- - co_founder_requests table + RLS
 -- - toggle_public_like RPC
 
+-- 0) pitches.founder_id (for co-founder RLS; safe if already present)
+alter table public.pitches
+  add column if not exists founder_id uuid references auth.users (id) on delete set null;
+
 -- 1) pitches.startup_stage with constrained values
 alter table public.pitches
 add column if not exists startup_stage text not null default 'idea',

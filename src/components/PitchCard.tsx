@@ -9,6 +9,8 @@ import { parseStartupStage, STAGE_PILL_CLASS, STAGE_SHORT_LABEL } from "@/lib/st
 
 type PitchCardProps = {
   startupName?: string;
+  /** Founder one-liner / elevator pitch (same as onboarding). */
+  videoCaption?: string | null;
   industry?: string | null;
   startupStage?: string | null;
   videoUrl?: string | null;
@@ -29,6 +31,7 @@ const sessionLikeKey = (id: string) => `vd:metric:like:${id}`;
 
 export default function PitchCard({
   startupName = "Startup Name",
+  videoCaption,
   industry,
   startupStage,
   videoUrl,
@@ -239,8 +242,8 @@ export default function PitchCard({
             PASS
           </motion.div>
 
-          <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-white/80 via-white/40 to-transparent p-5">
-            <h2 className="text-2xl font-bold">{startupName}</h2>
+          <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-white/95 via-white/55 to-transparent p-5">
+            <h2 className="text-2xl font-bold drop-shadow-sm">{startupName}</h2>
             {(industry?.trim() || stageSlug) ? (
               <div className="mt-2 flex flex-wrap items-center gap-2">
                 {industry?.trim() ? (
@@ -257,7 +260,11 @@ export default function PitchCard({
                 ) : null}
               </div>
             ) : null}
-            <p className="mt-1 text-sm text-zinc-500">Check to match (like), X to pass.</p>
+            {videoCaption?.trim() ? (
+              <p className="mt-3 text-[15px] font-normal leading-[1.55] tracking-normal text-zinc-900 antialiased [text-shadow:0_1px_2px_rgba(255,255,255,0.9)]">
+                {videoCaption.trim()}
+              </p>
+            ) : null}
             {onOpenDossier ? (
               <button
                 type="button"

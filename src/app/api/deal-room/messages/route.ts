@@ -1,5 +1,8 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import { effectiveSenderRoleForInvestorThread } from "@/lib/dealRoom/normalizeSenderRole";
+import { fetchMessagesForConnection, insertMessageAndReturn } from "@/lib/dealRoom/messagesWithOptionalReadAt";
+import { fetchConnectionById } from "@/lib/supabase/connectionQueries";
 
 const isJwtLike = (value: string) => value.split(".").length === 3;
 
@@ -48,11 +51,41 @@ export async function GET(request: Request) {
       auth: { persistSession: false, autoRefreshToken: false },
     });
 
-    const { data: messages, error } = await admin
-      .from("messages")
-      .select("id, connection_id, sender_id, sender_role, body, created_at")
-      .eq("connection_id", connectionId)
-      .order("created_at", { ascending: true });
+    const { data: conn, error: connReadErr } = await fetchConnectionById(admin, connectionId);
+    if (connReadErr) {
+      return NextResponse.json({ error: connReadErr.message }, { status: 500 });
+    }
+    if (!conn) {
+      return NextResponse.json({ error: "Connection not found." }, { status: 404 });
+    }
+
+    let founderId: string | null = null;
+    let founderEmail: string | null = null;
+    const pitchId = conn.pitch_id?.trim() || null;
+    if (pitchId) {
+      const { data: pitch, error: pitchErr } = await admin
+        .from("pitches")
+        .select("founder_id, founder_email")
+        .eq("id", pitchId)
+        .maybeSingle();
+      if (pitchErr) {
+        return NextResponse.json({ error: pitchErr.message }, { status: 500 });
+      }
+      founderId = typeof pitch?.founder_id === "string" ? pitch.founder_id : null;
+      founderEmail =
+        typeof pitch?.founder_email === "string" ? pitch.founder_email.trim().toLowerCase() : null;
+    }
+
+    const userEmail = user.email?.trim().toLowerCase() ?? "";
+    const isFounderReader =
+      (founderId !== null && founderId === user.id) ||
+      (Boolean(userEmail) && Boolean(founderEmail) && founderEmail === userEmail);
+    const isVcReader = conn.vc_id !== null && conn.vc_id === user.id;
+    if (!isFounderReader && !isVcReader) {
+      return NextResponse.json({ error: "Forbidden." }, { status: 403 });
+    }
+
+    const { data: messages, error } = await fetchMessagesForConnection(admin, connectionId);
 
     if (error) {
       return NextResponse.json(
@@ -61,7 +94,12 @@ export async function GET(request: Request) {
       );
     }
 
-    return NextResponse.json({ messages: messages ?? [] });
+    const normalized = messages.map((m) => ({
+      ...m,
+      sender_role: effectiveSenderRoleForInvestorThread(m, conn.vc_id, founderId),
+    }));
+
+    return NextResponse.json({ messages: normalized });
   } catch (e) {
     return NextResponse.json(
       { error: e instanceof Error ? e.message : "Failed to load messages." },
@@ -97,35 +135,63 @@ export async function POST(request: Request) {
       auth: { persistSession: false, autoRefreshToken: false },
     });
 
-    const { data: investorData } = await admin
-      .from("investor_profiles")
-      .select("id")
-      .eq("id", user.id)
+    /**
+     * Resolve sender role: pitch owner must win over `vc_id` when both match the same user
+     * (bad legacy rows, demo ids, or dual-role accounts), so founders are never stored as investor.
+     */
+    const { data: connRow, error: connErr } = await admin
+      .from("connections")
+      .select("vc_id, pitch_id")
+      .eq("id", connectionId)
       .maybeSingle();
-    const investorRow = (investorData as { id?: string } | null) ?? null;
-    let senderRole: "investor" | "founder" = "investor";
-    if (investorRow) {
-      senderRole = "investor";
-    } else {
-      const { data: founderPitch } = await admin
-        .from("pitches")
-        .select("id")
-        .eq("founder_email", user.email ?? "")
-        .limit(1)
-        .maybeSingle();
-      senderRole = founderPitch ? "founder" : "investor";
+
+    if (connErr) {
+      return NextResponse.json({ error: connErr.message }, { status: 500 });
+    }
+    if (!connRow) {
+      return NextResponse.json({ error: "Connection not found." }, { status: 404 });
     }
 
-    const { data: inserted, error } = await admin
-      .from("messages")
-      .insert({
-        connection_id: connectionId,
-        sender_id: user.id,
-        sender_role: senderRole,
-        body: text,
-      })
-      .select("id, connection_id, sender_id, sender_role, body, created_at")
-      .maybeSingle();
+    const vcId = (connRow as { vc_id?: string | null }).vc_id ?? null;
+    const pitchId = (connRow as { pitch_id?: string | null }).pitch_id?.trim() || null;
+
+    let isFounderOnPitch = false;
+    let pitchFounderId: string | null = null;
+    if (pitchId) {
+      const { data: pitch, error: pitchErr } = await admin
+        .from("pitches")
+        .select("founder_id, founder_email")
+        .eq("id", pitchId)
+        .maybeSingle();
+      if (pitchErr) {
+        return NextResponse.json({ error: pitchErr.message }, { status: 500 });
+      }
+      pitchFounderId = typeof pitch?.founder_id === "string" ? pitch.founder_id : null;
+      const founderEmail =
+        typeof pitch?.founder_email === "string" ? pitch.founder_email.trim().toLowerCase() : "";
+      const email = user.email?.trim().toLowerCase() ?? "";
+      isFounderOnPitch =
+        (pitchFounderId !== null && pitchFounderId === user.id) ||
+        (Boolean(email) && Boolean(founderEmail) && founderEmail === email);
+    }
+
+    const isVcOnConnection = vcId !== null && vcId === user.id;
+
+    let senderRole: "investor" | "founder";
+    if (isFounderOnPitch) {
+      senderRole = "founder";
+    } else if (isVcOnConnection) {
+      senderRole = "investor";
+    } else {
+      return NextResponse.json({ error: "You are not a participant on this thread." }, { status: 403 });
+    }
+
+    const { data: inserted, error } = await insertMessageAndReturn(admin, {
+      connection_id: connectionId,
+      sender_id: user.id,
+      sender_role: senderRole,
+      body: text,
+    });
 
     if (error) {
       return NextResponse.json(
@@ -134,7 +200,14 @@ export async function POST(request: Request) {
       );
     }
 
-    return NextResponse.json({ message: inserted });
+    const normalizedInsert = inserted
+      ? {
+          ...inserted,
+          sender_role: effectiveSenderRoleForInvestorThread(inserted, vcId, pitchFounderId),
+        }
+      : inserted;
+
+    return NextResponse.json({ message: normalizedInsert });
   } catch (e) {
     return NextResponse.json(
       { error: e instanceof Error ? e.message : "Failed to send message." },

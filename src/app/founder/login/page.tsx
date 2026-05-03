@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
@@ -11,6 +11,21 @@ export default function FounderLoginPage() {
   const [password, setPassword] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [redirectTo, setRedirectTo] = useState("/founder/explore");
+  const [bannerMessage, setBannerMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const r = params.get("redirect");
+    const m = params.get("message");
+    if (r?.startsWith("/")) {
+      setRedirectTo(r);
+    }
+    if (m?.trim()) {
+      setBannerMessage(m.trim());
+    }
+  }, []);
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -28,7 +43,7 @@ export default function FounderLoginPage() {
       return;
     }
 
-    router.push("/dashboard");
+    router.push(redirectTo);
   };
 
   return (
@@ -37,6 +52,12 @@ export default function FounderLoginPage() {
         <p className="text-xs uppercase tracking-[0.2em] text-zinc-500">Founder Portal</p>
         <h1 className="mt-2 text-2xl font-semibold">Founder Login</h1>
         <p className="mt-2 text-sm text-zinc-500">Sign in to submit and manage your startup pitch.</p>
+
+        {bannerMessage ? (
+          <p className="mt-4 rounded-2xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+            {bannerMessage}
+          </p>
+        ) : null}
 
         <form className="mt-6 space-y-4" onSubmit={handleSubmit}>
           <input

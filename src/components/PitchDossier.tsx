@@ -8,6 +8,7 @@ export type PitchDossierPitch = {
   id: string;
   startup_name: string;
   video_url?: string | null;
+  video_caption?: string | null;
   industry?: string | null;
   startup_stage?: string | null;
   mrr?: number | null;

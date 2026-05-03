@@ -12,10 +12,10 @@ export default function OnboardingSuccessPage() {
         </p>
         <div className="mt-6">
           <Link
-            href="/dashboard"
+            href="/founder/explore"
             className="inline-flex rounded-2xl bg-pitch-blue px-4 py-2 text-sm font-semibold text-white transition hover:opacity-90"
           >
-            Go to Dashboard
+            Explore Ideas
           </Link>
         </div>
       </section>

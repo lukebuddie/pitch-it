@@ -2,6 +2,10 @@ import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { normalizeCalendlyUrl } from "@/lib/calendly";
 import { fetchInvestorProfileRowServer, resolveInvestorVcIds } from "@/lib/investorVcServer";
+import { displayNameFromAuthUser } from "@/lib/notifications/authDisplayName";
+import { getNotificationSiteOrigin } from "@/lib/notifications/siteOrigin";
+import { sendNotificationEmail } from "@/lib/notifications/sendEmail";
+import { vcMatchEmail, vcMatchSubject } from "@/lib/notifications/templates";
 
 type Body = {
   pitchId?: string;
@@ -61,7 +65,7 @@ export async function POST(request: Request) {
 
     const { data: pitch, error: pitchFetchError } = await admin
       .from("pitches")
-      .select("founder_email, calendly_url")
+      .select("founder_email, founder_id, startup_name, calendly_url")
       .eq("id", pitchId)
       .maybeSingle();
 
@@ -152,16 +156,92 @@ export async function POST(request: Request) {
     if (!calendlyUrl) {
       const founderEmail =
         typeof pitch.founder_email === "string" ? pitch.founder_email.trim() : "";
-      if (founderEmail) {
+      const founderId = typeof pitch.founder_id === "string" ? pitch.founder_id : null;
+      if (founderEmail && founderId) {
         const vcName = process.env.NEXT_PUBLIC_DEMO_VC_NAME || "A VC";
         const firmName = process.env.NEXT_PUBLIC_DEMO_VC_FIRM || "a VC firm";
-        await admin.from("notifications").insert({
-          type: "investor_interest",
+        const title = "Add your Calendly to finish scheduling";
+        const body = `${vcName} from ${firmName} would like to schedule a 15-minute intro. Add your Calendly link in founder settings so they can book directly.`;
+        const { error: calNotifErr } = await admin.from("notifications").insert({
+          recipient_user_id: founderId,
           pitch_id: pitchId,
-          founder_email: founderEmail,
-          title: "Request to Schedule",
-          message: `${vcName} from ${firmName} would like to schedule a 15-minute intro. Add your Calendly link in founder settings so they can book directly.`,
+          type: "vc_match",
+          title,
+          body,
         });
+        if (calNotifErr) {
+          console.warn("[schedule-intro] calendly reminder notification:", calNotifErr.message);
+        }
+      }
+    }
+
+    if (body.action === "match") {
+      try {
+        const founderEmail =
+          typeof pitch.founder_email === "string" ? pitch.founder_email.trim() : "";
+        const founderId = typeof pitch.founder_id === "string" ? pitch.founder_id : null;
+        const startupName =
+          typeof pitch.startup_name === "string" && pitch.startup_name.trim()
+            ? pitch.startup_name.trim()
+            : "your startup";
+
+        const { data: invRow, error: invErr } = await admin
+          .from("investor_profiles")
+          .select("full_name, vc_firm_name")
+          .eq("id", user.id)
+          .maybeSingle();
+
+        if (invErr) {
+          console.warn("[schedule-intro] investor profile for email:", invErr.message);
+        }
+
+        const inv = invRow as { full_name?: string | null; vc_firm_name?: string | null } | null;
+        const vcName =
+          (typeof inv?.full_name === "string" && inv.full_name.trim()) ||
+          process.env.NEXT_PUBLIC_DEMO_VC_NAME ||
+          "An investor";
+        const vcFirm =
+          (typeof inv?.vc_firm_name === "string" && inv.vc_firm_name.trim()) ||
+          process.env.NEXT_PUBLIC_DEMO_VC_FIRM ||
+          "a VC firm";
+
+        if (founderEmail) {
+          let founderName = "Founder";
+          if (founderId) {
+            const { data: fu, error: fuErr } = await admin.auth.admin.getUserById(founderId);
+            if (!fuErr && fu?.user) {
+              founderName = displayNameFromAuthUser(fu.user);
+            }
+          }
+
+          const origin = getNotificationSiteOrigin();
+          const messagesUrl = `${origin}/founder/messages`;
+          const subject = vcMatchSubject(vcName, vcFirm);
+          const html = vcMatchEmail({
+            founderName,
+            startupName,
+            vcName,
+            vcFirm,
+            messagesUrl,
+          });
+
+          await sendNotificationEmail({ to: founderEmail, subject, html });
+
+          if (founderId) {
+            const { error: nerr } = await admin.from("notifications").insert({
+              recipient_user_id: founderId,
+              pitch_id: pitchId,
+              type: "vc_match",
+              title: subject,
+              body: `${vcName} from ${vcFirm} matched with ${startupName}. Open messages: ${messagesUrl}`,
+            });
+            if (nerr) {
+              console.warn("[schedule-intro] vc_match notification:", nerr.message);
+            }
+          }
+        }
+      } catch (e) {
+        console.warn("[schedule-intro] vc match notify:", e);
       }
     }
 

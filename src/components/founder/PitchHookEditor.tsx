@@ -82,7 +82,8 @@ export default function PitchHookEditor({
           <p className="text-[10px] font-semibold uppercase tracking-[0.3em] text-zinc-500">The swagger editor</p>
           <h2 className="mt-1 text-lg font-semibold tracking-tight text-zinc-900">Pitch hook</h2>
           <p className="mt-1 text-sm text-zinc-500">
-            One line that sells the meeting — shown with your video to investors.
+            One line that sells the meeting — same field as onboarding &quot;one liner&quot;, shown under your video in the
+            founder feed.
           </p>
         </div>
       </div>
@@ -97,7 +98,7 @@ export default function PitchHookEditor({
           rows={4}
           value={caption}
           onChange={(e) => setCaption(e.target.value)}
-          placeholder="e.g. We're the Stripe for B2B renewals — $2.1M ARR, 140% NRR, raising a $4M seed."
+          placeholder="e.g. Offensive security for the teams that are 100x outnumbered."
           className="w-full resize-y rounded-2xl border border-zinc-200 bg-zinc-50 px-4 py-3 text-sm leading-relaxed text-zinc-900 placeholder:text-zinc-500 outline-none ring-0 transition focus:border-pitch-blue/50 focus:shadow-[0_0_0_3px_rgba(74,144,226,0.18)]"
         />
 
